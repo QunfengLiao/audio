@@ -527,6 +527,7 @@ svg {
 }
 
 .settings-trigger {
+  position: relative;
   display: grid;
   width: 34px;
   height: 34px;
@@ -558,6 +559,18 @@ svg {
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 1.55;
+}
+
+.settings-trigger[data-update-ready="true"]:not(:disabled)::after {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 8px;
+  height: 8px;
+  border: 1px solid #fff;
+  border-radius: 50%;
+  background: #46865a;
+  content: "";
 }
 
 .settings-trigger:not(:disabled):hover {
@@ -1119,6 +1132,9 @@ svg {
 }
 
 .settings-panel {
+  display: grid;
+  max-height: calc(100dvh - 32px);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
   border: 1px solid rgba(56, 77, 64, 0.13);
   border-radius: 22px;
@@ -1207,6 +1223,43 @@ svg {
   display: grid;
   gap: 22px;
   padding: 24px 26px 21px;
+  overflow-y: auto;
+}
+
+.settings-update {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #e9ede8;
+}
+
+.settings-update h3 {
+  margin: 0;
+  color: #26352c;
+  font-size: 12px;
+  font-weight: 730;
+}
+
+.settings-update h3 span,
+.settings-update p {
+  color: #637067;
+  font-size: 10px;
+}
+
+.settings-update h3 span {
+  margin-left: 4px;
+  font-weight: 500;
+}
+
+.settings-update p {
+  margin: 4px 0 0;
+  line-height: 1.45;
+}
+
+.settings-update button {
+  flex: 0 0 auto;
 }
 
 .setting-field {

@@ -1,5 +1,6 @@
 import { resolve } from 'node:path'
 import { config as loadEnv } from 'dotenv'
+import electronUpdater from 'electron-updater'
 import {
   app,
   BrowserWindow,
@@ -17,6 +18,7 @@ import {
   isSupportedRuntimePlatform,
   normalizeRuntimePlatform
 } from '../shared/runtime-platform'
+import { AppUpdates, readUpdatePublisherNames } from './app-updates'
 import { writeTranscriptToClipboard } from './clipboard-writer'
 import { resolveDefaultNoteDirectory } from './default-note-directory'
 import { registerSettingsIpc } from './settings/settings-ipc'
@@ -42,6 +44,16 @@ if (remoteDebuggingPort && /^\d+$/.test(remoteDebuggingPort)) {
 
 let mainWindow: BrowserWindow | null = null
 let activeSession: TranscriptionSession | undefined
+
+const isPackagedWindows = app.isPackaged && process.platform === 'win32'
+const isPrimaryInstance = !isPackagedWindows || app.requestSingleInstanceLock()
+if (!isPrimaryInstance) app.quit()
+
+app.on('second-instance', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.focus()
+})
 
 function emit(event: SessionEvent): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -73,7 +85,11 @@ function setupDisplayCapture(): void {
   })
 }
 
-function setupIpc(settingsStore: SettingsStore, defaultNoteDirectory: string): void {
+function setupIpc(
+  settingsStore: SettingsStore,
+  defaultNoteDirectory: string,
+  updates: AppUpdates
+): void {
   registerSettingsIpc({
     registrar: {
       handle(channel, handler) {
@@ -98,7 +114,12 @@ function setupIpc(settingsStore: SettingsStore, defaultNoteDirectory: string): v
     }
   })
 
+  ipcMain.handle(IPC_CHANNELS.updateGetStatus, () => updates.status)
+  ipcMain.handle(IPC_CHANNELS.updateCheck, () => updates.check())
+  ipcMain.handle(IPC_CHANNELS.updateInstall, () => updates.install())
+
   ipcMain.handle(IPC_CHANNELS.start, async (_event, request: StartSessionRequest) => {
+    if (updates.installing) throw new Error('正在安装更新，请稍后再开始转写。')
     if (activeSession) {
       throw new Error('已有一个转写任务正在运行')
     }
@@ -120,10 +141,13 @@ function setupIpc(settingsStore: SettingsStore, defaultNoteDirectory: string): v
       outputDirectory: runtimeSettings.noteDirectory,
       emit,
       onClosed: (closedSession) => {
-        if (activeSession === closedSession) activeSession = undefined
+        if (activeSession !== closedSession) return
+        activeSession = undefined
+        if (mainWindow && !mainWindow.isDestroyed()) void updates.downloadWhenIdle()
       }
     })
     activeSession = transcriptionSession
+    updates.pauseDownload()
 
     const notePath = await transcriptionSession.start(request.title)
     return { notePath }
@@ -173,12 +197,14 @@ function createWindow(): void {
   }
 
   mainWindow.on('closed', () => {
-    activeSession?.dispose()
     mainWindow = null
+    activeSession?.dispose()
   })
 }
 
 app.whenReady().then(() => {
+  if (!isPrimaryInstance) return
+
   const defaultNoteDirectory = resolveDefaultNoteDirectory({
     isPackaged: app.isPackaged,
     workingDirectory: process.cwd(),
@@ -192,9 +218,28 @@ app.whenReady().then(() => {
       decrypt: (value) => safeStorage.decryptString(value)
     }
   })
+  const publisherNames = isPackagedWindows
+    ? readUpdatePublisherNames(resolve(process.resourcesPath, 'app-update.yml'))
+    : []
+  const updates = new AppUpdates({
+    currentVersion: app.getVersion(),
+    signedUpdater: publisherNames.length
+      ? { updater: new electronUpdater.NsisUpdater(), publisherNames }
+      : undefined,
+    unavailableMessage: process.platform === 'win32'
+      ? '安装签名发行版后可使用自动更新。'
+      : '自动更新目前适用于 Windows 版。',
+    isSessionActive: () => activeSession !== undefined,
+    onStatus: (status) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_CHANNELS.updateStatus, status)
+      }
+    }
+  })
   setupDisplayCapture()
-  setupIpc(settingsStore, defaultNoteDirectory)
+  setupIpc(settingsStore, defaultNoteDirectory, updates)
   createWindow()
+  void updates.check()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

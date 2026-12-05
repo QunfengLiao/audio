@@ -1,8 +1,12 @@
 import { once } from 'node:events'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { WebSocketServer } from 'ws'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { QwenRealtimeClient } from '../src/main/qwen/realtime-client'
+import { TranscriptionSession } from '../src/main/transcription-session'
 
 const servers: WebSocketServer[] = []
 
@@ -200,6 +204,51 @@ describe('QwenRealtimeClient', () => {
     expect(statuses).toContain('千问服务繁忙，5 毫秒后自动重试（1/2）…')
     expect(statuses).toContain('千问服务繁忙，10 毫秒后自动重试（2/2）…')
   })
+})
+
+it('saves the final sentence returned during stop before the transcription session closes', async () => {
+  const server = await createServer()
+  const finalSentence = '这是课后收尾时返回的最后一句。'
+  server.on('connection', (socket) => {
+    socket.on('message', (raw) => {
+      const event = JSON.parse(raw.toString()) as { type: string }
+      if (event.type === 'session.update') {
+        socket.send(JSON.stringify({ type: 'session.updated' }))
+      }
+      if (event.type === 'session.finish') {
+        socket.send(JSON.stringify({
+          type: 'conversation.item.input_audio_transcription.completed',
+          item_id: 'last-item',
+          transcript: finalSentence
+        }))
+        socket.send(JSON.stringify({ type: 'session.finished' }))
+      }
+    })
+  })
+
+  const address = server.address() as AddressInfo
+  const directory = await mkdtemp(join(tmpdir(), 'keji-session-test-'))
+  const onClosed = vi.fn()
+  const session = new TranscriptionSession({
+    apiKey: 'sk-test',
+    endpointOverride: 'ws://127.0.0.1:' + address.port,
+    outputDirectory: directory,
+    emit: vi.fn(),
+    onClosed
+  })
+
+  try {
+    const notePath = await session.start('课后笔记')
+    const stopping = session.stop()
+    expect(session.stop()).toBe(stopping)
+    expect(onClosed).not.toHaveBeenCalled()
+    await stopping
+    expect(await readFile(notePath, 'utf8')).toContain(finalSentence)
+    expect(onClosed).toHaveBeenCalledExactlyOnceWith(session)
+  } finally {
+    session.dispose()
+    await rm(directory, { recursive: true, force: true })
+  }
 })
 
 async function createServer(): Promise<WebSocketServer> {

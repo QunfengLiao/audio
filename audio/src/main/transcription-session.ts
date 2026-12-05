@@ -17,6 +17,8 @@ export class TranscriptionSession {
   private readonly writer: NoteWriter
   private readonly client: QwenRealtimeClient
   private closed = false
+  private stopPromise: Promise<void> | undefined
+  private failure: Error | undefined
 
   constructor(private readonly options: TranscriptionSessionOptions) {
     const model = options.model?.trim() || DEFAULT_MODEL
@@ -46,28 +48,25 @@ export class TranscriptionSession {
       this.options.emit({ kind: 'saved', notePath })
       return notePath
     } catch (error) {
-      this.client.dispose()
-      this.closed = true
-      this.options.onClosed(this)
+      this.dispose()
       throw error
     }
   }
 
   appendAudio(chunk: Uint8Array): void {
-    if (!this.closed) this.client.appendAudio(chunk)
+    if (!this.closed && !this.stopPromise) this.client.appendAudio(chunk)
   }
 
-  async stop(): Promise<void> {
-    if (this.closed) return
-    this.closed = true
+  stop(): Promise<void> {
+    if (this.stopPromise) return this.stopPromise
+    if (this.closed) return Promise.resolve()
 
-    try {
-      await this.client.finish()
+    this.stopPromise = this.client.finish().then(() => {
+      if (this.failure) throw this.failure
+      if (this.closed) return
       this.options.emit({ kind: 'status', phase: 'stopped', message: '转写已停止，笔记已保存' })
-    } finally {
-      this.client.dispose()
-      this.options.onClosed(this)
-    }
+    }).finally(() => this.dispose())
+    return this.stopPromise
   }
 
   dispose(): void {
@@ -89,6 +88,7 @@ export class TranscriptionSession {
 
   private handleFatal(message: string): void {
     if (this.closed) return
+    this.failure = new Error(message)
     this.options.emit({ kind: 'fatal', message })
     this.dispose()
   }
