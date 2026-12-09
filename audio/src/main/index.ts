@@ -116,6 +116,7 @@ function setupIpc(
 
   ipcMain.handle(IPC_CHANNELS.updateGetStatus, () => updates.status)
   ipcMain.handle(IPC_CHANNELS.updateCheck, () => updates.check())
+  ipcMain.handle(IPC_CHANNELS.updateDownload, () => updates.requestDownload())
   ipcMain.handle(IPC_CHANNELS.updateInstall, () => updates.install())
 
   ipcMain.handle(IPC_CHANNELS.start, async (_event, request: StartSessionRequest) => {

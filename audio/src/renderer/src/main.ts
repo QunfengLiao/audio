@@ -38,6 +38,20 @@ const resetNoteDirectoryButton = element<HTMLButtonElement>('resetNoteDirectoryB
 const updateVersion = element<HTMLSpanElement>('updateVersion')
 const updateStatusText = element<HTMLParagraphElement>('updateStatusText')
 const updateButton = element<HTMLButtonElement>('updateButton')
+const updateNotice = element<HTMLDivElement>('updateNotice')
+const updateNoticeButton = element<HTMLButtonElement>('updateNoticeButton')
+const updateNoticeLabel = element<HTMLSpanElement>('updateNoticeLabel')
+const updatePreviewTitle = element<HTMLElement>('updatePreviewTitle')
+const updatePreviewNotes = element<HTMLParagraphElement>('updatePreviewNotes')
+const updateAnnouncement = element<HTMLSpanElement>('updateAnnouncement')
+const updateDialog = element<HTMLDialogElement>('updateDialog')
+const updateDialogTitle = element<HTMLHeadingElement>('updateDialogTitle')
+const updateDialogStatus = element<HTMLParagraphElement>('updateDialogStatus')
+const updateDialogDetails = element<HTMLElement>('updateDialogDetails')
+const updateDialogNotes = element<HTMLParagraphElement>('updateDialogNotes')
+const updateDialogError = element<HTMLParagraphElement>('updateDialogError')
+const updateCloseButton = element<HTMLButtonElement>('updateCloseButton')
+const updateConfirmButton = element<HTMLButtonElement>('updateConfirmButton')
 const settingsError = element<HTMLDivElement>('settingsError')
 const platformLabel = element<HTMLSpanElement>('platformLabel')
 const revealButtonLabel = element<HTMLSpanElement>('revealButtonLabel')
@@ -46,6 +60,13 @@ const switchShortcutKey = element<HTMLElement>('switchShortcutKey')
 
 const runtimePlatform = window.qwenNotes.platform
 const platformPresentation = getPlatformPresentation(runtimePlatform)
+const updateNoticeLabels: Partial<Record<UpdateStatus['phase'], string>> = {
+  available: '有新版本',
+  waiting: '等待下载',
+  ready: '更新就绪',
+  installing: '正在更新',
+  error: '更新失败'
+}
 
 let capture: SystemAudioCapture | undefined
 let currentNotePath = ''
@@ -61,6 +82,7 @@ let settingsPending = false
 let choosingNoteDirectory = false
 let settingsCanOpen = true
 let updateStatus: UpdateStatus | undefined
+let displayedReleaseNotes: string | undefined
 let messageTimer: number | undefined
 const finalizedTranscriptParagraphs: string[] = []
 let copyFeedbackTimer: number | undefined
@@ -77,6 +99,14 @@ settingsButton.addEventListener('click', () => void openSettings())
 settingsCloseButton.addEventListener('click', closeSettings)
 settingsCancelButton.addEventListener('click', closeSettings)
 updateButton.addEventListener('click', () => void handleUpdateAction())
+updateNoticeButton.addEventListener('click', openUpdateDialog)
+updateCloseButton.addEventListener('click', () => updateDialog.close())
+updateConfirmButton.addEventListener('click', () => void confirmUpdateAction())
+updateNotice.addEventListener('pointerenter', restoreUpdatePreview)
+updateNoticeButton.addEventListener('focus', restoreUpdatePreview)
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !updateDialog.open) updateNotice.dataset.previewDismissed = 'true'
+})
 settingsForm.addEventListener('submit', (event) => {
   event.preventDefault()
   void saveSettings()
@@ -310,6 +340,13 @@ function renderSettingsForm(): void {
 }
 
 function receiveUpdateStatus(status: UpdateStatus): void {
+  if (status.phase !== updateStatus?.phase) {
+    if (status.phase === 'available') {
+      updateAnnouncement.textContent = '发现课迹 v' + status.release.version
+    } else if (status.phase === 'ready') {
+      updateAnnouncement.textContent = '课迹更新已下载，可重启安装。'
+    }
+  }
   updateStatus = status
   renderUpdateStatus()
 }
@@ -318,15 +355,33 @@ function renderUpdateStatus(): void {
   if (!updateStatus) return
 
   const { phase, currentVersion } = updateStatus
-  const readyToInstall = phase === 'ready'
+  const release = 'release' in updateStatus ? updateStatus.release : undefined
+  const description = describeUpdate(updateStatus)
   updateVersion.textContent = 'v' + currentVersion
-  updateStatusText.textContent = describeUpdate(updateStatus)
+  updateStatusText.textContent = description
   updateButton.hidden = phase === 'unavailable'
   updateButton.disabled = settingsPending || choosingNoteDirectory ||
-    !['idle', 'up-to-date', 'error', 'ready'].includes(phase)
-  updateButton.textContent = readyToInstall ? '重启更新' : '检查更新'
-  settingsButton.dataset.updateReady = String(readyToInstall)
-  settingsButton.setAttribute('aria-label', readyToInstall ? '打开设置，更新已就绪' : '打开设置')
+    (!release && !['idle', 'up-to-date', 'error'].includes(phase))
+  updateButton.textContent = release ? '查看更新' : '检查更新'
+
+  updateNotice.hidden = !release
+  updateNoticeLabel.textContent = phase === 'downloading'
+    ? '下载中 ' + updateStatus.percent + '%'
+    : updateNoticeLabels[phase] ?? ''
+  updatePreviewTitle.textContent = release ? 'v' + release.version + ' 更新内容' : ''
+  updateDialogTitle.textContent = release ? '课迹 v' + release.version : '软件更新'
+  updateDialogStatus.textContent = description
+  updateDialogDetails.hidden = !release
+  updateConfirmButton.hidden = !['available', 'ready', 'error'].includes(phase)
+  updateConfirmButton.disabled = phase === 'ready' && !settingsCanOpen
+  updateConfirmButton.textContent = phase === 'ready' ? '重启更新' : phase === 'error' ? '重新检查' : '更新'
+
+  if (displayedReleaseNotes !== release?.notes) {
+    displayedReleaseNotes = release?.notes
+    const notes = formatReleaseNotes(displayedReleaseNotes ?? '')
+    updatePreviewNotes.textContent = notes
+    updateDialogNotes.textContent = notes
+  }
 }
 
 function describeUpdate(status: UpdateStatus): string {
@@ -338,13 +393,15 @@ function describeUpdate(status: UpdateStatus): string {
     case 'up-to-date':
       return '已是最新版本。'
     case 'available':
-      return '发现 ' + status.version + '，空闲时开始下载。'
+      return '发现 v' + status.release.version + '，确认后下载。'
+    case 'waiting':
+      return '等待转写结束，空闲时开始下载。'
     case 'downloading':
-      return '正在下载 ' + status.version + '（' + status.percent + '%）'
+      return '正在下载 v' + status.release.version + '（' + status.percent + '%）'
     case 'ready':
-      return status.version + ' 已下载。'
+      return settingsCanOpen ? '已下载，可重启安装。' : '已下载，转写结束后可重启安装。'
     case 'installing':
-      return '正在验证并安装 ' + status.version + '…'
+      return '正在验证并安装 v' + status.release.version + '…'
     case 'error':
     case 'unavailable':
       return status.message
@@ -354,22 +411,65 @@ function describeUpdate(status: UpdateStatus): string {
 async function handleUpdateAction(): Promise<void> {
   if (!updateStatus || updateButton.disabled) return
   hideSettingsError()
+  if ('release' in updateStatus && updateStatus.release) {
+    openUpdateDialog()
+    return
+  }
   try {
-    if (updateStatus.phase === 'ready') {
+    await window.qwenNotes.checkForUpdates()
+  } catch (error) {
+    showSettingsError(userFacingError(error))
+  }
+}
+
+function restoreUpdatePreview(): void {
+  delete updateNotice.dataset.previewDismissed
+}
+
+function openUpdateDialog(): void {
+  if (updateNotice.hidden || updateDialog.open) return
+  updateDialogError.hidden = true
+  updateDialog.showModal()
+}
+
+async function confirmUpdateAction(): Promise<void> {
+  if (!updateStatus || updateConfirmButton.hidden || updateConfirmButton.disabled) return
+  updateDialogError.hidden = true
+  updateConfirmButton.disabled = true
+  try {
+    if (updateStatus.phase === 'available') {
+      await window.qwenNotes.downloadUpdate()
+    } else if (updateStatus.phase === 'ready') {
       const savedDirectory = settingsSnapshot?.isDefaultNoteDirectory
         ? null
         : settingsSnapshot?.noteDirectory
-      if (apiKeyInput.value.trim() || clearSavedApiKey || selectedNoteDirectory !== savedDirectory) {
-        showSettingsError('请先保存设置，再重启更新。')
-        return
+      if (settingsDialog.open && (apiKeyInput.value.trim() || clearSavedApiKey ||
+        selectedNoteDirectory !== savedDirectory)) {
+        throw new Error('请先保存设置，再重启更新。')
       }
       await window.qwenNotes.installUpdate()
     } else {
       await window.qwenNotes.checkForUpdates()
     }
   } catch (error) {
-    showSettingsError(userFacingError(error))
+    updateDialogError.textContent = userFacingError(error)
+    updateDialogError.hidden = false
+  } finally {
+    renderUpdateStatus()
   }
+}
+
+function formatReleaseNotes(notes: string): string {
+  // GitHub may supply HTML. Parse it inertly and display only text.
+  const template = document.createElement('template')
+  template.innerHTML = notes
+  for (const node of template.content.querySelectorAll('script, style')) node.remove()
+  for (const node of template.content.querySelectorAll('br, hr')) node.replaceWith('\n')
+  for (const node of template.content.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, pre')) {
+    if (node.localName === 'li') node.prepend('• ')
+    node.append('\n')
+  }
+  return template.content.textContent?.replace(/\n{3,}/g, '\n\n').trim() || '此版本暂无更新说明。'
 }
 
 function setSettingsPending(pending: boolean): void {
@@ -518,11 +618,13 @@ function setControls(canStart: boolean, canStop: boolean): void {
   courseTitle.disabled = !canStart
   settingsCanOpen = canStart
   settingsButton.disabled = !canStart
+  renderUpdateStatus()
 }
 
 function setStatus(phase: SessionPhase, message: string): void {
   statusBadge.className = `status-badge ${phase}`
   statusText.textContent = message
+  statusText.title = message
   healthState.textContent = audioStateLabel(phase)
 }
 

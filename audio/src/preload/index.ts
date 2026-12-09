@@ -50,6 +50,9 @@ const api: QwenNotesApi = {
   checkForUpdates(): Promise<void> {
     return ipcRenderer.invoke(IPC_CHANNELS.updateCheck)
   },
+  downloadUpdate(): Promise<void> {
+    return ipcRenderer.invoke(IPC_CHANNELS.updateDownload)
+  },
   installUpdate(): Promise<void> {
     return ipcRenderer.invoke(IPC_CHANNELS.updateInstall)
   },

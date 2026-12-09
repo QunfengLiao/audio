@@ -521,9 +521,96 @@ svg {
 
 .workspace-header-actions {
   display: flex;
-  flex: 0 0 auto;
+  min-width: 0;
   align-items: center;
   gap: 9px;
+}
+
+.update-notice {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.update-notice-button {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid #bcd9c4;
+  border-radius: 999px;
+  background: #e7f3e9;
+  color: #285f39;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.update-notice-button:hover,
+.update-notice-button:focus-visible {
+  border-color: #78aa87;
+  background: #d9eddf;
+}
+
+.update-notice-button:focus-visible {
+  outline: 2px solid #40734c;
+  outline-offset: 2px;
+}
+
+.update-notice-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4b885c;
+}
+
+.update-preview {
+  position: absolute;
+  z-index: 3;
+  top: 100%;
+  right: 0;
+  display: none;
+  width: 300px;
+  padding-top: 8px;
+}
+
+.update-notice:not([data-preview-dismissed]):is(:hover, :focus-within) .update-preview {
+  display: block;
+}
+
+.update-preview-card {
+  padding: 13px 15px;
+  border: 1px solid #dce5dd;
+  border-radius: 12px;
+  background: #fbfcfa;
+  color: #28503a;
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(20, 47, 31, 0.14);
+}
+
+.update-preview .update-notes {
+  max-height: 216px;
+  margin-top: 7px;
+  overflow: auto;
+}
+
+.update-notes {
+  margin: 0;
+  color: #40584a;
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.update-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .settings-trigger {
@@ -561,18 +648,6 @@ svg {
   stroke-width: 1.55;
 }
 
-.settings-trigger[data-update-ready="true"]:not(:disabled)::after {
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  width: 8px;
-  height: 8px;
-  border: 1px solid #fff;
-  border-radius: 50%;
-  background: #46865a;
-  content: "";
-}
-
 .settings-trigger:not(:disabled):hover {
   border-color: #cbdacf;
   background: #fff;
@@ -608,6 +683,7 @@ svg {
 
 .status-badge {
   display: inline-flex;
+  min-width: 0;
   max-width: 300px;
   min-height: 32px;
   align-items: center;
@@ -628,6 +704,7 @@ svg {
   display: grid;
   width: 17px;
   height: 17px;
+  flex: 0 0 auto;
   place-items: center;
   border-radius: 50%;
   background: #f0f2ef;
@@ -638,6 +715,12 @@ svg {
   height: 6px;
   border-radius: 50%;
   background: #a4aba5;
+}
+
+#statusText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .status-badge.running {
@@ -1224,6 +1307,21 @@ svg {
   gap: 22px;
   padding: 24px 26px 21px;
   overflow-y: auto;
+}
+
+.update-dialog {
+  width: min(466px, calc(100vw - 48px));
+}
+
+.update-dialog-content {
+  gap: 10px;
+}
+
+.update-dialog-content h3 {
+  margin: 0 0 8px;
+  color: #26352c;
+  font-size: 12px;
+  font-weight: 730;
 }
 
 .settings-update {

@@ -69,30 +69,41 @@ export class AppUpdates {
         this.setState({ phase: 'up-to-date' })
         return
       }
-      this.setState({ phase: 'available', version: result.updateInfo.version })
+      const { version, releaseNotes } = result.updateInfo
+      const notes = Array.isArray(releaseNotes)
+        ? releaseNotes.find((entry) => entry.version === version)?.note
+        : releaseNotes
+      this.setState({
+        phase: 'available',
+        release: { version, notes: typeof notes === 'string' ? notes : '' }
+      })
     } catch (error) {
       this.fail('无法检查更新，请稍后重试。', error)
-      return
     }
+  }
+
+  async requestDownload(): Promise<void> {
+    if (this.state.phase !== 'available') return
+    this.setState({ phase: 'waiting', release: this.state.release })
     await this.downloadWhenIdle()
   }
 
   async downloadWhenIdle(): Promise<void> {
     const updater = this.options.signedUpdater?.updater
-    if (!updater || this.state.phase !== 'available' || this.options.isSessionActive()) return
+    if (!updater || this.state.phase !== 'waiting' || this.options.isSessionActive()) return
 
-    const { version } = this.state
+    const { release } = this.state
     const token = new electronUpdater.CancellationToken()
     this.downloadToken = token
-    this.setState({ phase: 'downloading', version, percent: 0 })
+    this.setState({ phase: 'downloading', release, percent: 0 })
     try {
       const [installerPath] = await updater.downloadUpdate(token)
       if (!installerPath) throw new Error('No downloaded installer was returned')
       this.installerPath = installerPath
-      this.setState({ phase: 'ready', version })
+      this.setState({ phase: 'ready', release })
     } catch (error) {
       if (token.cancelled) {
-        this.setState({ phase: 'available', version })
+        this.setState({ phase: 'waiting', release })
       } else {
         this.fail('无法下载或校验更新，请重新检查。', error)
       }
@@ -114,12 +125,15 @@ export class AppUpdates {
     }
 
     const { updater, publisherNames } = signedUpdater
-    this.setState({ phase: 'installing', version: this.state.version })
+    const { release } = this.state
+    const installingState = { phase: 'installing', release } as const
+    this.setState(installingState)
     try {
       // Cached downloads can bypass the updater's download-time signature check.
       const signatureError = await updater.verifyUpdateCodeSignature(publisherNames, this.installerPath)
+      if (this.state !== installingState) return
       if (signatureError !== null) {
-        this.setState({ phase: 'error', message: '更新包签名校验失败。' })
+        this.setState({ phase: 'error', message: '更新包签名校验失败。', release })
         return
       }
       updater.quitAndInstall(true, true)
@@ -135,7 +149,8 @@ export class AppUpdates {
 
   private fail(message: string, error: unknown): void {
     console.error('App update failed:', error)
-    this.setState({ phase: 'error', message })
+    const release = 'release' in this.state ? this.state.release : undefined
+    this.setState({ phase: 'error', message, release })
   }
 }
 

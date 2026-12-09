@@ -3,16 +3,29 @@ import { describe, expect, it, vi } from 'vitest'
 import { AppUpdates } from '../src/main/app-updates'
 
 describe('Windows application updates', () => {
-  it('waits for transcription to finish and installs only after a user request', async () => {
+  it('announces releases before downloading and waits for an explicit request and idle time', async () => {
     const { updates, updater, isSessionActive } = makeUpdates()
     isSessionActive.mockReturnValue(true)
 
     await updates.check()
-    expect(updates.status).toEqual({ phase: 'available', currentVersion: '1.0.1', version: '1.0.2' })
+    expect(updates.status).toEqual({
+      phase: 'available',
+      currentVersion: '1.0.1',
+      release: { version: '1.0.2', notes: '<p>改进更新提示。</p>' }
+    })
     expect(updater.downloadUpdate).not.toHaveBeenCalled()
     expect(updater.autoDownload).toBe(false)
     expect(updater.autoInstallOnAppQuit).toBe(false)
     expect(updater.disableWebInstaller).toBe(true)
+
+    isSessionActive.mockReturnValue(false)
+    await updates.downloadWhenIdle()
+    expect(updater.downloadUpdate).not.toHaveBeenCalled()
+
+    isSessionActive.mockReturnValue(true)
+    await updates.requestDownload()
+    expect(updates.status.phase).toBe('waiting')
+    expect(updater.downloadUpdate).not.toHaveBeenCalled()
 
     isSessionActive.mockReturnValue(false)
     await updates.downloadWhenIdle()
@@ -36,12 +49,15 @@ describe('Windows application updates', () => {
       () => undefined
     ))
 
-    const check = updates.check()
+    await updates.check()
+    const download = updates.requestDownload()
     await vi.waitFor(() => expect(updates.status.phase).toBe('downloading'))
+    await updates.requestDownload()
+    expect(updater.downloadUpdate).toHaveBeenCalledTimes(1)
     isSessionActive.mockReturnValue(true)
     updates.pauseDownload()
-    await check
-    expect(updates.status.phase).toBe('available')
+    await download
+    expect(updates.status.phase).toBe('waiting')
 
     isSessionActive.mockReturnValue(false)
     await updates.downloadWhenIdle()
@@ -52,6 +68,7 @@ describe('Windows application updates', () => {
   it('refuses to install a cached download whose signature fails validation', async () => {
     const { updates, updater } = makeUpdates()
     await updates.check()
+    await updates.requestDownload()
     updater.verifyUpdateCodeSignature.mockResolvedValue('Publisher mismatch')
 
     await updates.install()
@@ -68,6 +85,23 @@ describe('Windows application updates', () => {
 
     expect(updates.status).toEqual({ phase: 'up-to-date', currentVersion: '1.0.1' })
     expect(updater.downloadUpdate).not.toHaveBeenCalled()
+  })
+
+  it('uses the notes for the offered version when the feed includes several releases', async () => {
+    const { updates, updater } = makeUpdates()
+    const result = checkResult('1.0.3', true)
+    result.updateInfo.releaseNotes = [
+      { version: '1.0.2', note: '旧版说明' },
+      { version: '1.0.3', note: '本次更新说明' }
+    ]
+    updater.checkForUpdates.mockResolvedValue(result)
+
+    await updates.check()
+
+    expect(updates.status).toMatchObject({
+      phase: 'available',
+      release: { version: '1.0.3', notes: '本次更新说明' }
+    })
   })
 })
 
@@ -104,7 +138,8 @@ function checkResult(version: string, isUpdateAvailable: boolean): UpdateCheckRe
     files: [],
     path: 'Test-Setup.exe',
     sha512: '',
-    releaseDate: '2026-12-05T00:00:00.000Z'
+    releaseDate: '2026-12-05T00:00:00.000Z',
+    releaseNotes: '<p>改进更新提示。</p>'
   }
   return { isUpdateAvailable, updateInfo: info, versionInfo: info }
 }

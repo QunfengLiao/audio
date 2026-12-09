@@ -102,6 +102,25 @@
               <span class="status-dot-wrap"><span class="status-dot"></span></span>
               <span id="statusText">尚未开始</span>
             </div>
+            <div id="updateNotice" class="update-notice" hidden>
+              <button
+                id="updateNoticeButton"
+                class="update-notice-button"
+                type="button"
+                aria-haspopup="dialog"
+                aria-describedby="updatePreviewTitle"
+              >
+                <span class="update-notice-dot" aria-hidden="true"></span>
+                <span id="updateNoticeLabel">有新版本</span>
+              </button>
+              <div class="update-preview" role="tooltip">
+                <div class="update-preview-card">
+                  <strong id="updatePreviewTitle"></strong>
+                  <p id="updatePreviewNotes" class="update-notes"></p>
+                </div>
+              </div>
+            </div>
+            <span id="updateAnnouncement" class="update-announcement" role="status"></span>
             <button id="settingsButton" class="settings-trigger" type="button" aria-label="打开设置" title="设置">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="12" r="3" />
@@ -273,6 +292,27 @@
           <button id="settingsSaveButton" class="settings-save-button" type="submit">保存设置</button>
         </footer>
       </form>
+    </dialog>
+    <dialog id="updateDialog" class="settings-dialog update-dialog" aria-labelledby="updateDialogTitle">
+      <div class="settings-panel">
+        <header class="settings-header">
+          <div>
+            <h2 id="updateDialogTitle">软件更新</h2>
+            <p id="updateDialogStatus" role="status"></p>
+          </div>
+        </header>
+        <div class="settings-content update-dialog-content">
+          <section id="updateDialogDetails" aria-label="更新内容">
+            <h3>更新内容</h3>
+            <p id="updateDialogNotes" class="update-notes"></p>
+          </section>
+          <p id="updateDialogError" class="settings-error" role="alert" hidden></p>
+        </div>
+        <footer class="settings-footer">
+          <button id="updateCloseButton" class="settings-cancel-button" type="button" autofocus>关闭</button>
+          <button id="updateConfirmButton" class="settings-save-button" type="button">更新</button>
+        </footer>
+      </div>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
