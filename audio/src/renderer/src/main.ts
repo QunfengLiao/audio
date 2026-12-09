@@ -1,4 +1,4 @@
-import type { PublicSettings, SessionEvent, SessionPhase } from '../../shared/contracts'
+import type { PublicSettings, SessionEvent, SessionPhase, UpdateStatus } from '../../shared/contracts'
 import { getPlatformPresentation } from '../../shared/runtime-platform'
 import { buildTranscriptText } from '../../shared/transcript-text'
 import { SystemAudioCapture } from './audio/system-audio-capture'
@@ -35,6 +35,9 @@ const noteDirectoryInput = element<HTMLInputElement>('noteDirectoryInput')
 const noteDirectoryMode = element<HTMLSpanElement>('noteDirectoryMode')
 const chooseNoteDirectoryButton = element<HTMLButtonElement>('chooseNoteDirectoryButton')
 const resetNoteDirectoryButton = element<HTMLButtonElement>('resetNoteDirectoryButton')
+const updateVersion = element<HTMLSpanElement>('updateVersion')
+const updateStatusText = element<HTMLParagraphElement>('updateStatusText')
+const updateButton = element<HTMLButtonElement>('updateButton')
 const settingsError = element<HTMLDivElement>('settingsError')
 const platformLabel = element<HTMLSpanElement>('platformLabel')
 const revealButtonLabel = element<HTMLSpanElement>('revealButtonLabel')
@@ -57,6 +60,7 @@ let clearSavedApiKey = false
 let settingsPending = false
 let choosingNoteDirectory = false
 let settingsCanOpen = true
+let updateStatus: UpdateStatus | undefined
 let messageTimer: number | undefined
 const finalizedTranscriptParagraphs: string[] = []
 let copyFeedbackTimer: number | undefined
@@ -72,6 +76,7 @@ copyAllButton.addEventListener('click', () => void copyAllTranscript())
 settingsButton.addEventListener('click', () => void openSettings())
 settingsCloseButton.addEventListener('click', closeSettings)
 settingsCancelButton.addEventListener('click', closeSettings)
+updateButton.addEventListener('click', () => void handleUpdateAction())
 settingsForm.addEventListener('submit', (event) => {
   event.preventDefault()
   void saveSettings()
@@ -111,6 +116,12 @@ function resetSettingsDialogState(): void {
 }
 
 window.qwenNotes.onSessionEvent(handleSessionEvent)
+window.qwenNotes.onUpdateStatus(receiveUpdateStatus)
+void window.qwenNotes.getUpdateStatus().then((status) => {
+  if (!updateStatus) receiveUpdateStatus(status)
+}).catch(() => {
+  if (!updateStatus) updateStatusText.textContent = '无法读取更新状态。'
+})
 
 async function startTranscription(): Promise<void> {
   if (capture || stopping) return
@@ -295,6 +306,70 @@ function renderSettingsForm(): void {
   chooseNoteDirectoryButton.textContent = choosingNoteDirectory ? '选择中…' : '选择文件夹'
   resetNoteDirectoryButton.disabled =
     settingsPending || choosingNoteDirectory || usesDefaultDirectory
+  renderUpdateStatus()
+}
+
+function receiveUpdateStatus(status: UpdateStatus): void {
+  updateStatus = status
+  renderUpdateStatus()
+}
+
+function renderUpdateStatus(): void {
+  if (!updateStatus) return
+
+  const { phase, currentVersion } = updateStatus
+  const readyToInstall = phase === 'ready'
+  updateVersion.textContent = 'v' + currentVersion
+  updateStatusText.textContent = describeUpdate(updateStatus)
+  updateButton.hidden = phase === 'unavailable'
+  updateButton.disabled = settingsPending || choosingNoteDirectory ||
+    !['idle', 'up-to-date', 'error', 'ready'].includes(phase)
+  updateButton.textContent = readyToInstall ? '重启更新' : '检查更新'
+  settingsButton.dataset.updateReady = String(readyToInstall)
+  settingsButton.setAttribute('aria-label', readyToInstall ? '打开设置，更新已就绪' : '打开设置')
+}
+
+function describeUpdate(status: UpdateStatus): string {
+  switch (status.phase) {
+    case 'idle':
+      return ''
+    case 'checking':
+      return '正在检查更新…'
+    case 'up-to-date':
+      return '已是最新版本。'
+    case 'available':
+      return '发现 ' + status.version + '，空闲时开始下载。'
+    case 'downloading':
+      return '正在下载 ' + status.version + '（' + status.percent + '%）'
+    case 'ready':
+      return status.version + ' 已下载。'
+    case 'installing':
+      return '正在验证并安装 ' + status.version + '…'
+    case 'error':
+    case 'unavailable':
+      return status.message
+  }
+}
+
+async function handleUpdateAction(): Promise<void> {
+  if (!updateStatus || updateButton.disabled) return
+  hideSettingsError()
+  try {
+    if (updateStatus.phase === 'ready') {
+      const savedDirectory = settingsSnapshot?.isDefaultNoteDirectory
+        ? null
+        : settingsSnapshot?.noteDirectory
+      if (apiKeyInput.value.trim() || clearSavedApiKey || selectedNoteDirectory !== savedDirectory) {
+        showSettingsError('请先保存设置，再重启更新。')
+        return
+      }
+      await window.qwenNotes.installUpdate()
+    } else {
+      await window.qwenNotes.checkForUpdates()
+    }
+  } catch (error) {
+    showSettingsError(userFacingError(error))
+  }
 }
 
 function setSettingsPending(pending: boolean): void {

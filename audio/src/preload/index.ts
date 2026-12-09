@@ -6,7 +6,8 @@ import {
   type SaveSettingsRequest,
   type SessionEvent,
   type StartSessionRequest,
-  type StartSessionResult
+  type StartSessionResult,
+  type UpdateStatus
 } from '../shared/contracts'
 import { normalizeRuntimePlatform } from '../shared/runtime-platform'
 
@@ -42,6 +43,22 @@ const api: QwenNotesApi = {
     }
     ipcRenderer.on(IPC_CHANNELS.event, wrapped)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.event, wrapped)
+  },
+  getUpdateStatus(): Promise<UpdateStatus> {
+    return ipcRenderer.invoke(IPC_CHANNELS.updateGetStatus)
+  },
+  checkForUpdates(): Promise<void> {
+    return ipcRenderer.invoke(IPC_CHANNELS.updateCheck)
+  },
+  installUpdate(): Promise<void> {
+    return ipcRenderer.invoke(IPC_CHANNELS.updateInstall)
+  },
+  onUpdateStatus(listener: (status: UpdateStatus) => void): () => void {
+    const wrapped = (_electronEvent: Electron.IpcRendererEvent, status: UpdateStatus): void => {
+      listener(status)
+    }
+    ipcRenderer.on(IPC_CHANNELS.updateStatus, wrapped)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.updateStatus, wrapped)
   }
 }
 

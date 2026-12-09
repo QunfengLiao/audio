@@ -1,6 +1,6 @@
 {
   "name": "keji-course-notes",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Capture Windows or macOS system audio, transcribe it with Qwen3 ASR Realtime, and save Markdown notes.",
   "main": "./out/main/index.js",
@@ -8,7 +8,8 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "npm run typecheck && electron-vite build",
-    "package:win": "npm run build && electron-builder --win nsis --x64",
+    "package:win": "npm run build && electron-builder --win nsis --x64 --publish never",
+    "package:win:release": "npm run package:win -- --config.forceCodeSigning=true",
     "package:mac": "npm run build && electron-builder --mac dmg --arm64",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
@@ -17,7 +18,9 @@
   },
   "dependencies": {
     "dotenv": "17.4.2",
-    "ws": "8.21.3"
+    "electron-updater": "6.8.12",
+    "ws": "8.21.3",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@swc/core": "1.16.1",
@@ -64,7 +67,13 @@
           ]
         }
       ],
-      "artifactName": "Keji-Course-Notes-${version}-${arch}-Setup.${ext}"
+      "artifactName": "Keji-Course-Notes-${version}-${arch}-Setup.${ext}",
+      "verifyUpdateCodeSignature": true,
+      "publish": {
+        "provider": "github",
+        "owner": "QunfengLiao",
+        "repo": "audio"
+      }
     },
     "nsis": {
       "oneClick": false,

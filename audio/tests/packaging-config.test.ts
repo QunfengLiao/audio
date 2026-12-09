@@ -20,7 +20,11 @@ interface PackageManifest {
       target: TargetConfiguration[]
       extendInfo: Record<string, string>
     }
-    win: { target: TargetConfiguration[] }
+    win: {
+      target: TargetConfiguration[]
+      verifyUpdateCodeSignature: boolean
+      publish: { provider: string; owner: string; repo: string }
+    }
     nsis: {
       oneClick: boolean
       allowToChangeInstallationDirectory: boolean
@@ -35,7 +39,7 @@ const manifest = JSON.parse(
 describe('desktop packaging configuration', () => {
   it('provides explicit Windows EXE and macOS DMG commands', () => {
     expect(manifest.scripts['package:win']).toBe(
-      'npm run build && electron-builder --win nsis --x64'
+      'npm run build && electron-builder --win nsis --x64 --publish never'
     )
     expect(manifest.scripts['package:mac']).toBe(
       'npm run build && electron-builder --mac dmg --arm64'
@@ -61,5 +65,17 @@ describe('desktop packaging configuration', () => {
     expect(manifest.build.mac.extendInfo.NSAudioCaptureUsageDescription).toContain(
       '系统音频'
     )
+  })
+
+  it('builds signed Windows update releases for the existing GitHub repository', () => {
+    expect(manifest.scripts['package:win:release']).toBe(
+      'npm run package:win -- --config.forceCodeSigning=true'
+    )
+    expect(manifest.build.win.verifyUpdateCodeSignature).toBe(true)
+    expect(manifest.build.win.publish).toEqual({
+      provider: 'github',
+      owner: 'QunfengLiao',
+      repo: 'audio'
+    })
   })
 })

@@ -9,7 +9,11 @@ export const IPC_CHANNELS = {
   copy: 'notes:copy',
   settingsGet: 'settings:get',
   settingsSave: 'settings:save',
-  settingsChooseNoteDirectory: 'settings:choose-note-directory'
+  settingsChooseNoteDirectory: 'settings:choose-note-directory',
+  updateGetStatus: 'update:get-status',
+  updateCheck: 'update:check',
+  updateInstall: 'update:install',
+  updateStatus: 'update:status'
 } as const
 
 export interface StartSessionRequest {
@@ -36,6 +40,14 @@ export interface PublicSettings {
   defaultNoteDirectory: string
   isDefaultNoteDirectory: boolean
 }
+
+export type UpdateState =
+  | { phase: 'idle' | 'checking' | 'up-to-date' }
+  | { phase: 'available' | 'ready' | 'installing'; version: string }
+  | { phase: 'downloading'; version: string; percent: number }
+  | { phase: 'unavailable' | 'error'; message: string }
+
+export type UpdateStatus = UpdateState & { currentVersion: string }
 
 export type SessionPhase =
   | 'idle'
@@ -65,4 +77,8 @@ export interface QwenNotesApi {
   saveSettings(request: SaveSettingsRequest): Promise<PublicSettings>
   chooseNoteDirectory(currentPath: string): Promise<string | null>
   onSessionEvent(listener: (event: SessionEvent) => void): () => void
+  getUpdateStatus(): Promise<UpdateStatus>
+  checkForUpdates(): Promise<void>
+  installUpdate(): Promise<void>
+  onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
 }

@@ -100,7 +100,7 @@ npm run package:win
 输出文件：
 
 ```text
-release/Keji-Course-Notes-1.0.0-x64-Setup.exe
+release/Keji-Course-Notes-<版本号>-x64-Setup.exe
 ```
 
 这是带安装向导的 NSIS 安装程序，可选择安装目录，并创建桌面与开始菜单快捷方式。从 macOS 跨平台生成该安装程序需要额外安装 Wine，或使用带 Wine 的 Docker 构建环境。
@@ -116,10 +116,22 @@ npm run package:mac
 输出文件：
 
 ```text
-release/Keji-Course-Notes-1.0.0-arm64.dmg
+release/Keji-Course-Notes-<版本号>-arm64.dmg
 ```
 
 本地未配置开发者证书时会生成未签名产物。未签名 `.exe` 可能触发 Windows SmartScreen，未签名且未公证的 `.dmg` 可能触发 macOS Gatekeeper；正式公开分发前应分别配置 Authenticode 签名和 Apple Developer ID 签名、公证。
+
+### 发布 Windows 自动更新
+
+安装签名的 Windows 发行版后，应用会在启动时检查 GitHub Releases。设置页显示当前版本和下载进度。应用空闲时下载，转写期间暂停下载，笔记收尾后可以点击「重启更新」安装。
+
+1. 修改 `package.json` 的 `version`，并使用同一版本创建 GitHub Release 标签，例如 `v1.0.2`。
+2. 配置 Windows Authenticode 签名，在 Windows 上运行 `npm run package:win:release`。打包过程会先为安装包签名，再生成更新清单。
+3. 在 [GitHub Releases](https://github.com/QunfengLiao/audio/releases) 创建草稿，将 `release/` 中该版本的 `Setup.exe`、对应的 `.exe.blockmap` 和 `latest.yml` 传齐后发布。相邻版本使用同一签名发布者。
+
+从 `1.0.0` 升级时，先手动覆盖安装带更新器的签名版 `1.0.1`。随后发布 `1.0.2`，在 `1.0.1` 的设置页验证「检查更新」和「重启更新」，并确认已保存的设置和笔记均可访问。
+
+`npm run package:win` 也可在本机生成测试包。本地未签名构建会在设置页显示版本号，安装签名发行版后即可启用自动更新。
 
 ## 权限排查
 
